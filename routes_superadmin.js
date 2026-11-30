@@ -253,8 +253,6 @@ router.post('/schools/:slug/reset-user', requireSuperAdmin, async (req, res) => 
     user.mustChangePassword = true;
     user.tokenVersion = (user.tokenVersion || 0) + 1;
     user.active = true;
-    if (req.body.displayName) user.displayName = req.body.displayName;
-    if (req.body.role) user.role = req.body.role;
     await user.save();
     res.json({ success: true, message: 'Password reset. The user must set a new password at next login. Existing account and records were preserved.' });
   } catch(e) { res.status(500).json({ error: e.message }); }
