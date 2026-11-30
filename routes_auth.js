@@ -27,12 +27,37 @@ router.post('/login', checkSchool, async (req, res) => {
     const ok = await bcrypt.compare(password, user.password);
     if (!ok) return res.status(401).json({ error: 'Invalid credentials' });
     const token = jwt.sign(
-      { id: user._id, username: user.username, displayName: user.displayName, role: user.role, schoolId: req.school._id, schoolSlug: req.school.slug },
+      { id: user._id, username: user.username, displayName: user.displayName, role: user.role, schoolId: req.school._id, schoolSlug: req.school.slug, tokenVersion: user.tokenVersion || 0 },
       process.env.JWT_SECRET, { expiresIn: '30d' }
     );
     const settings = await Settings.findOne({ schoolId: req.school._id }) || {};
     await Audit.create({ schoolId: req.school._id, time: new Date().toISOString(), user: adminName, action: 'LOGIN', detail: `${adminName} logged in` });
-    res.json({ token, user: { username: user.username, displayName: user.displayName, role: user.role }, settings, school: { name: req.school.name, slug: req.school.slug, plan: req.school.plan, planExpiry: req.school.planExpiry } });
+    res.json({ token, user: { username: user.username, displayName: user.displayName, role: user.role, mustChangePassword: !!user.mustChangePassword }, settings, school: { name: req.school.name, slug: req.school.slug, plan: req.school.plan, planExpiry: req.school.planExpiry } });
+  } catch(e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/auth/change-password — signed-in user changes their own password
+router.post('/change-password', requireSchoolAuth, async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body || {};
+    if (typeof newPassword !== 'string' || newPassword.length < 12) {
+      return res.status(400).json({ error: 'New password must be at least 12 characters' });
+    }
+    const user = await User.findOne({ _id: req.user.id, schoolId: req.user.schoolId });
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    if (!user.mustChangePassword) {
+      const ok = await bcrypt.compare(String(currentPassword || ''), user.password);
+      if (!ok) return res.status(401).json({ error: 'Current password is incorrect' });
+    }
+    user.password = await bcrypt.hash(newPassword, 12);
+    user.mustChangePassword = false;
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
+    await user.save();
+    const token = jwt.sign(
+      { id: user._id, username: user.username, displayName: user.displayName, role: user.role, schoolId: user.schoolId, schoolSlug: req.user.schoolSlug, tokenVersion: user.tokenVersion },
+      process.env.JWT_SECRET, { expiresIn: '30d' }
+    );
+    res.json({ success: true, token, user: { username: user.username, displayName: user.displayName, role: user.role, mustChangePassword: false } });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
 
