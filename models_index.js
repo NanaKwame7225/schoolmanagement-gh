@@ -45,6 +45,8 @@ const SchoolSchema = new Schema({
 const SuperAdminSchema = new Schema({
   username: { type: String, required: true, unique: true },
   password: { type: String, required: true },
+  tokenVersion: { type: Number, default: 0 },
+  recoveryUsedAt: { type: Date, default: null },
 }, { timestamps: true });
 
 // ── School User ───────────────────────────────────────────────

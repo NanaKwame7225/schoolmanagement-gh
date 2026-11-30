@@ -17,6 +17,32 @@ router.post('/setup', async (req, res) => {
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
 
+// POST /api/super/recovery/reset — protected, one-time platform Super Admin recovery
+router.post('/recovery/reset', async (req, res) => {
+  try {
+    const crypto = require('crypto');
+    const configuredKey = process.env.SUPERADMIN_RECOVERY_KEY;
+    const suppliedKey = typeof req.body?.recoveryKey === 'string' ? req.body.recoveryKey : '';
+    if (!configuredKey || !suppliedKey) return res.status(503).json({ error: 'Recovery is not configured' });
+    const expected = Buffer.from(configuredKey, 'utf8');
+    const supplied = Buffer.from(suppliedKey, 'utf8');
+    if (expected.length !== supplied.length || !crypto.timingSafeEqual(expected, supplied)) {
+      return res.status(401).json({ error: 'Invalid recovery key' });
+    }
+    const username = String(req.body?.username || '').trim().toUpperCase();
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!username || password.length < 12) return res.status(400).json({ error: 'Username and a password of at least 12 characters are required' });
+    const hash = await bcrypt.hash(password, 12);
+    const admin = await SuperAdmin.findOneAndUpdate(
+      { username, recoveryUsedAt: null },
+      { $set: { password: hash, recoveryUsedAt: new Date() }, $inc: { tokenVersion: 1 } },
+      { new: true }
+    );
+    if (!admin) return res.status(409).json({ error: 'Recovery has already been used or the Super Admin username was not found' });
+    res.json({ success: true, message: 'Super Admin password reset. All previous Super Admin sessions have been invalidated. Sign in with your new password.' });
+  } catch(e) { res.status(500).json({ error: 'Recovery failed' }); }
+});
+
 // POST /api/super/login
 router.post('/login', async (req, res) => {
   try {
@@ -25,7 +51,7 @@ router.post('/login', async (req, res) => {
     if (!admin) return res.status(401).json({ error: 'Invalid credentials' });
     const ok = await bcrypt.compare(password, admin.password);
     if (!ok) return res.status(401).json({ error: 'Invalid credentials' });
-    const token = jwt.sign({ id: admin._id, username: admin.username, type: 'superadmin' }, process.env.JWT_SECRET, { expiresIn: '30d' });
+    const token = jwt.sign({ id: admin._id, username: admin.username, type: 'superadmin', tokenVersion: admin.tokenVersion || 0 }, process.env.JWT_SECRET, { expiresIn: '30d' });
     res.json({ token, username: admin.username });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
