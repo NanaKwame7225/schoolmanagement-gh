@@ -240,24 +240,23 @@ router.get('/registrations/pending', requireSuperAdmin, async (req, res) => {
 // Reset/create school admin user
 router.post('/schools/:slug/reset-user', requireSuperAdmin, async (req, res) => {
   try {
-    const bcrypt = require('bcryptjs');
     const { User } = require('./models_index');
     const school = await School.findOne({ slug: req.params.slug });
     if (!school) return res.status(404).json({ error: 'School not found' });
-    const { username, password, displayName, role } = req.body;
-    const hash = await bcrypt.hash(password, 10);
-    // Delete existing user with same username for this school
-    await User.deleteOne({ schoolId: school._id, username: username.toUpperCase() });
-    // Create fresh user
-    const user = await User.create({
-      schoolId: school._id,
-      username: username.toUpperCase(),
-      password: hash,
-      displayName: displayName || username,
-      role: role || 'master',
-      active: true
-    });
-    res.json({ success: true, message: 'User ' + username + ' reset successfully for ' + school.name });
+    const username = String(req.body.username || '').trim().toUpperCase();
+    const password = typeof req.body.password === 'string' ? req.body.password : '';
+    if (!username || password.length < 12) return res.status(400).json({ error: 'Username and a password of at least 12 characters are required' });
+    const hash = await bcrypt.hash(password, 12);
+    const user = await User.findOne({ schoolId: school._id, username });
+    if (!user) return res.status(404).json({ error: 'User not found. Password reset never deletes or recreates accounts.' });
+    user.password = hash;
+    user.mustChangePassword = true;
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
+    user.active = true;
+    if (req.body.displayName) user.displayName = req.body.displayName;
+    if (req.body.role) user.role = req.body.role;
+    await user.save();
+    res.json({ success: true, message: 'Password reset. The user must set a new password at next login. Existing account and records were preserved.' });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
 
