@@ -57,6 +57,8 @@ const UserSchema = new Schema({
   displayName: { type: String, required: true },
   role:        { type: String, enum: ['master', 'admin'], default: 'admin' },
   active:      { type: Boolean, default: true },
+  tokenVersion: { type: Number, default: 0 },
+  mustChangePassword: { type: Boolean, default: false },
 }, { timestamps: true });
 UserSchema.index({ schoolId: 1, username: 1 }, { unique: true });
 
